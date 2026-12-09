@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LongTail Scout — Solana long-tail research agent</title>
+<style>
+:root{--bg:#0b0f17;--card:#141b28;--line:#24314a;--txt:#e8eef7;--mut:#8fa3bf;--acc:#14f195;--acc2:#9945ff;--warn:#ffb020;--bad:#ff5470}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,sans-serif}
+header{padding:28px 24px 8px;max-width:1080px;margin:auto}
+h1{margin:0;font-size:30px}h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;color:transparent}
+.sub{color:var(--mut);max-width:720px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;padding:14px 24px;max-width:1080px;margin:auto;align-items:center}
+button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 16px;cursor:pointer;font-size:14px}
+button.on{border-color:var(--acc);color:var(--acc)}button:hover{border-color:var(--acc)}
+#wallet{margin-left:auto;background:linear-gradient(90deg,var(--acc2),#7a2ee0);border:none;font-weight:600}
+main{max-width:1080px;margin:auto;padding:6px 24px 40px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.name{font-size:19px;font-weight:700}.score{font-size:26px;font-weight:800;color:var(--acc)}
+.meta{color:var(--mut);font-size:13.5px}.mint{font-family:ui-monospace,monospace;font-size:12px;color:var(--mut);word-break:break-all}
+.factor{display:grid;grid-template-columns:150px 1fr 210px;gap:10px;align-items:center;margin:5px 0;font-size:13px}
+.track{background:#0b0f17;border-radius:6px;height:9px;overflow:hidden}
+.fill{height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.flag{color:var(--warn);font-size:13px}
+footer{max-width:1080px;margin:auto;padding:0 24px 30px;color:var(--mut);font-size:13px}
+a{color:var(--acc)} .verify{font-size:12.5px;padding:5px 10px}
+@media(max-width:700px){.factor{grid-template-columns:110px 1fr}.factor .reason{display:none}}
+</style></head><body>
+<header><h1>🔭 <span>LongTail Scout</span></h1>
+<p class="sub">An explainable AI research agent for Solana's long tail. CoinGecko/GeckoTerminal DEX data in,
+transparent rule-based scoring out — every point traceable to a named factor. No black box, no hype.</p></header>
+<div class="bar">
+<button id="b-trending" class="on" onclick="load('trending')">🔥 Trending pools</button>
+<button id="b-new" onclick="load('new')">🌱 New pools</button>
+<button onclick="load(current,true)">↻ Refresh</button>
+<button onclick="showReport()">📋 Telegram report</button>
+<button id="wallet" onclick="connectWallet()">Connect Phantom</button>
+</div>
+<main id="list"><p class="meta">Loading live CoinGecko data…</p></main>
+<footer>Data by <a href="https://www.coingecko.com">CoinGecko</a> (GeckoTerminal DEX API) ·
+On-chain verification via Solana mainnet RPC · Rule-based scoring, not financial advice.</footer>
+<script>
+let current='trending';
+const fmt$=v=>'$'+Number(v).toLocaleString(undefined,{maximumFractionDigits:0});
+async function load(kind,refresh){
+  current=kind;
+  document.querySelectorAll('.bar button').forEach(b=>b.classList.remove('on'));
+  document.getElementById('b-'+kind).classList.add('on');
+  const el=document.getElementById('list');el.innerHTML='<p class="meta">Scoring pools…</p>';
+  const r=await fetch('/api/ranked?kind='+kind+(refresh?'&refresh=1':''));const d=await r.json();
+  el.innerHTML='<p class="meta">Source: '+d.source+' · '+d.tokens.length+' pools scored</p>'+d.tokens.map((t,i)=>`
+  <div class="card"><div class="top"><span class="meta">#${i+1}</span><span class="name">${t.name}</span>
+  <span class="score">${t.score}</span><span>${t.verdict}</span>
+  <button class="verify" onclick="verify('${t.mint}',this)">⛓ Verify on-chain</button></div>
+  <div class="meta">FDV ${fmt$(t.fdv_usd)} · Liquidity ${fmt$(t.reserve_usd)} · Vol 24h ${fmt$(t.volume_h24_usd)} ·
+  <span style="color:${t.price_change_h24>=0?'var(--acc)':'var(--bad)'}">${t.price_change_h24.toFixed(1)}% 24h</span> ·
+  ${t.buyers_h24} buyers</div>
+  ${t.factors.map(f=>`<div class="factor"><span>${f.name} ${f.points}/${f.max}</span>
+    <div class="track"><div class="fill" style="width:${100*f.points/f.max}%"></div></div>
+    <span class="reason meta">${f.reason}</span></div>`).join('')}
+  ${t.risk_flags.map(f=>`<div class="flag">⚠️ ${f}</div>`).join('')}
+  <div class="mint">mint ${t.mint}</div><div class="meta verify-out"></div></div>`).join('');
+}
+async function verify(mint,btn){
+  const out=btn.closest('.card').querySelector('.verify-out');out.textContent='Checking Solana mainnet…';
+  const d=await (await fetch('/api/verify?mint='+mint)).json();
+  out.textContent=d.exists_on_chain?
+    `⛓ On-chain ✓ slot ${d.checked_at_slot} · supply ${d.supply_ui} · decimals ${d.decimals} · mint authority ${d.mint_authority||'revoked ✓'} · freeze authority ${d.freeze_authority||'revoked ✓'}`
+    :'⛓ Mint not found on-chain ✗';
+}
+async function showReport(){
+  const t=await (await fetch('/api/report?kind='+current)).text();
+  document.getElementById('list').innerHTML='<div class="card"><pre style="white-space:pre-wrap">'+
+    t.replace(/</g,'&lt;')+'</pre></div>';
+}
+async function connectWallet(){
+  const btn=document.getElementById('wallet');
+  if(!window.solana?.isPhantom){btn.textContent='Phantom not installed';return;}
+  try{
+    const resp=await window.solana.connect();
+    const addr=resp.publicKey.toString();
+    const msg=new TextEncoder().encode('LongTail Scout research session — sign to prove wallet ownership (no transaction, no funds move).');
+    await window.solana.signMessage(msg,'utf8');
+    btn.textContent='✓ '+addr.slice(0,4)+'…'+addr.slice(-4)+' (signed)';
+  }catch(e){btn.textContent='Connect Phantom';}
+}
+load('trending');
+</script></body></html>
